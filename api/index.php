@@ -16,9 +16,28 @@ function need($v, $label) { if ($v === '') fail("$label is required."); return $
 function vdate($d) { $x = DateTime::createFromFormat('Y-m-d', (string)$d); return ($x && $x->format('Y-m-d') === $d) ? $d : null; }
 
 try {
-  $db = new PDO("mysql:host={$cfg['host']};dbname={$cfg['name']};charset={$cfg['charset']}", $cfg['user'], $cfg['pass'],
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
-} catch (Throwable $e) { fail('Database connection failed. Check api/config.php and that MySQL is running.', 500); }
+  if ($cfg['host'] === '' || $cfg['name'] === '' || $cfg['user'] === '' || $cfg['pass'] === false) {
+    fail('Database is not configured. Set DB_HOST, DB_NAME, DB_USER and DB_PASSWORD (or DB_PASS) in the Render service environment.');
+  }
+  if ($cfg['port'] !== '' && !ctype_digit($cfg['port'])) {
+    fail('DB_PORT must be a numeric TCP port.');
+  }
+  $dsn = "mysql:host={$cfg['host']};";
+  if ($cfg['port'] !== '') $dsn .= "port={$cfg['port']};";
+  $dsn .= "dbname={$cfg['name']};charset={$cfg['charset']}";
+  $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
+  $sslCa = $cfg['ssl_ca'];
+  if ($sslCa === '' && is_file('/etc/ssl/certs/ca-certificates.crt')) $sslCa = '/etc/ssl/certs/ca-certificates.crt';
+  if ($sslCa !== '') {
+    if (!is_file($sslCa) || !is_readable($sslCa)) fail('The configured DB_SSL_CA file is not readable.', 500);
+    $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+    $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
+  }
+  $db = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
+} catch (Throwable $e) {
+  error_log('Database connection failed: ' . $e->getMessage());
+  fail('Could not connect to the configured MySQL database. Check the Render logs for the private connection error.', 500);
+}
 
 $r = $_GET['r'] ?? '';
 $m = $_SERVER['REQUEST_METHOD'];
@@ -91,15 +110,6 @@ function fun_attach($db, $rows) {
 function login_table($db) {
   $db->exec('CREATE TABLE IF NOT EXISTS login_attempts (id INT AUTO_INCREMENT PRIMARY KEY, ip VARCHAR(45) NOT NULL, tried_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_ip (ip, tried_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
 }
-function trivia_table($db) {
-  $db->exec("CREATE TABLE IF NOT EXISTS trivia_questions (id INT AUTO_INCREMENT PRIMARY KEY, topic VARCHAR(40) NOT NULL DEFAULT '', question VARCHAR(300) NOT NULL, opt_a VARCHAR(160) NOT NULL, opt_b VARCHAR(160) NOT NULL, opt_c VARCHAR(160) NOT NULL DEFAULT '', opt_d VARCHAR(160) NOT NULL DEFAULT '', answer CHAR(1) NOT NULL, explanation VARCHAR(400) NOT NULL DEFAULT '', status ENUM('published','draft') NOT NULL DEFAULT 'published', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-}
-function lf_table($db) {
-  $db->exec("CREATE TABLE IF NOT EXISTS lost_found (id INT AUTO_INCREMENT PRIMARY KEY, kind ENUM('lost','found') NOT NULL, title VARCHAR(120) NOT NULL, description VARCHAR(500) NOT NULL DEFAULT '', place VARCHAR(120) NOT NULL DEFAULT '', item_date DATE NOT NULL, claim VARCHAR(160) NOT NULL DEFAULT 'Contact The Modern Fisher office', contact VARCHAR(120) NOT NULL DEFAULT '', reporter VARCHAR(80) NOT NULL DEFAULT '', photo VARCHAR(200) NOT NULL DEFAULT '', status ENUM('pending','open','claimed') NOT NULL DEFAULT 'open', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_status (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-}
-function ev_table($db) {
-  $db->exec("CREATE TABLE IF NOT EXISTS events (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(160) NOT NULL, event_date DATE NOT NULL, end_date DATE NULL, when_text VARCHAR(60) NOT NULL DEFAULT '', venue VARCHAR(120) NOT NULL DEFAULT '', description VARCHAR(500) NOT NULL DEFAULT '', status ENUM('published','draft') NOT NULL DEFAULT 'published', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_date (event_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-}
 function me() {
   global $db;
   if (empty($_SESSION['uid'])) return null;
@@ -134,56 +144,6 @@ try {
         $q = $db->query("SELECT id, kind AS k, title AS t, caption AS c, credit AS cr, file AS f, video_url AS u, pub_date AS dt FROM fun_items WHERE status = 'published' AND pub_date <= CURDATE() ORDER BY pub_date DESC, id DESC LIMIT 200");
         out(fun_attach($db, $q->fetchAll()));
       } catch (Throwable $e) { out([]); } // table not created yet
-    case 'trivia':
-      try {
-        $out = [];
-        foreach ($db->query("SELECT id, topic, question, opt_a, opt_b, opt_c, opt_d FROM trivia_questions WHERE status = 'published' ORDER BY RAND() LIMIT 10")->fetchAll() as $r) {
-          $o = [];
-          foreach (['A' => 'opt_a', 'B' => 'opt_b', 'C' => 'opt_c', 'D' => 'opt_d'] as $L => $col) { if ($r[$col] !== '') $o[] = ['k' => $L, 't' => $r[$col]]; }
-          $out[] = ['id' => (int)$r['id'], 'tp' => $r['topic'], 'q' => $r['question'], 'o' => $o];
-        }
-        out($out);
-      } catch (Throwable $e) { out([]); } // table not created yet
-    case 'trivia_check':
-      if ($m !== 'POST') fail('POST only.', 405);
-      $ans = is_array($in['answers'] ?? null) ? array_slice($in['answers'], 0, 20, true) : [];
-      if (!$ans) fail('Answer at least one question.');
-      $ids = array_map('intval', array_keys($ans));
-      $marks = implode(',', array_fill(0, count($ids), '?'));
-      $tq = $db->prepare("SELECT id, answer, explanation FROM trivia_questions WHERE status = 'published' AND id IN ($marks)");
-      $tq->execute($ids);
-      $res = []; $score = 0;
-      foreach ($tq->fetchAll() as $r) {
-        $mine = strtoupper(substr((string)($ans[$r['id']] ?? ''), 0, 1));
-        $good = $mine === $r['answer'];
-        if ($good) $score++;
-        $res[] = ['id' => (int)$r['id'], 'ok' => $good, 'answer' => $r['answer'], 'ex' => $r['explanation']];
-      }
-      out(['score' => $score, 'total' => count($res), 'results' => $res]);
-    case 'lostfound':
-      try {
-        out($db->query("SELECT id, kind AS k, title AS t, description AS d, place AS pl, item_date AS dt, claim AS cl, photo AS ph, status AS st FROM lost_found WHERE status IN ('open','claimed') ORDER BY (status = 'open') DESC, item_date DESC, id DESC LIMIT 100")->fetchAll());
-      } catch (Throwable $e) { out([]); }
-    case 'lf_report':
-      if ($m !== 'POST') fail('POST only.', 405);
-      if (s($in['hp'] ?? '', 20) !== '') out(true); // honeypot for bots
-      if (!empty($_SESSION['lr']) && time() - $_SESSION['lr'] < 20) fail('Please wait a little before sending another report.', 429);
-      $lk = ($in['k'] ?? '') === 'found' ? 'found' : 'lost';
-      $lt = need(s($in['t'] ?? '', 120), 'Item name');
-      $ld = s($in['d'] ?? '', 500);
-      $lp = need(s($in['pl'] ?? '', 120), 'Where it was lost or found');
-      $ldt = vdate($in['dt'] ?? '');
-      if (!$ldt) fail('Pick the date.');
-      $lc = need(s($in['c'] ?? '', 120), 'Your contact details');
-      $ln = need(s($in['n'] ?? '', 80), 'Your name');
-      lf_table($db);
-      $db->prepare("INSERT INTO lost_found (kind, title, description, place, item_date, contact, reporter, status) VALUES (?,?,?,?,?,?,?, 'pending')")->execute([$lk, $lt, $ld, $lp, $ldt, $lc, $ln]);
-      $_SESSION['lr'] = time();
-      out(true);
-    case 'events':
-      try {
-        out($db->query("SELECT id, title AS t, event_date AS dt, end_date AS ed, when_text AS w, venue AS v, description AS d FROM events WHERE status = 'published' AND event_date BETWEEN (CURDATE() - INTERVAL 60 DAY) AND (CURDATE() + INTERVAL 400 DAY) ORDER BY event_date, id")->fetchAll());
-      } catch (Throwable $e) { out([]); }
     case 'scores':
       out($db->query('SELECT id, team_a AS a, score_a AS sa, team_b AS b, score_b AS sb, label AS l FROM scores ORDER BY sort_order, id')->fetchAll());
     case 'newsletters':
@@ -408,89 +368,6 @@ try {
     case 'a_fun_del':
       fun_table($db);
       $db->prepare('DELETE FROM fun_items WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
-      out(true);
-
-    // ---------- admin: trivia ----------
-    case 'a_trivia':
-      trivia_table($db);
-      out($db->query('SELECT id, topic AS tp, question AS q, opt_a AS a, opt_b AS b, opt_c AS c, opt_d AS d, answer AS ans, explanation AS ex, status AS st FROM trivia_questions ORDER BY id DESC')->fetchAll());
-    case 'a_trivia_save':
-      trivia_table($db);
-      $id = (int)($in['id'] ?? 0);
-      $tq = need(s($in['q'] ?? '', 300), 'Question');
-      $oa = need(s($in['a'] ?? '', 160), 'Option A');
-      $ob = need(s($in['b'] ?? '', 160), 'Option B');
-      $oc = s($in['c'] ?? '', 160);
-      $od = s($in['d'] ?? '', 160);
-      $opts = ['A' => $oa, 'B' => $ob, 'C' => $oc, 'D' => $od];
-      $ta = strtoupper(s($in['ans'] ?? '', 1));
-      if (!isset($opts[$ta]) || $opts[$ta] === '') fail('Choose which option is the correct answer (it must not be empty).');
-      $tp = s($in['tp'] ?? '', 40);
-      $tx = s($in['ex'] ?? '', 400);
-      $stt = ($in['st'] ?? '') === 'draft' ? 'draft' : 'published';
-      if ($id) $db->prepare('UPDATE trivia_questions SET topic=?, question=?, opt_a=?, opt_b=?, opt_c=?, opt_d=?, answer=?, explanation=?, status=? WHERE id=?')->execute([$tp, $tq, $oa, $ob, $oc, $od, $ta, $tx, $stt, $id]);
-      else $db->prepare('INSERT INTO trivia_questions (topic, question, opt_a, opt_b, opt_c, opt_d, answer, explanation, status) VALUES (?,?,?,?,?,?,?,?,?)')->execute([$tp, $tq, $oa, $ob, $oc, $od, $ta, $tx, $stt]);
-      out(true);
-    case 'a_trivia_del':
-      trivia_table($db);
-      $db->prepare('DELETE FROM trivia_questions WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
-      out(true);
-
-    // ---------- admin: lost and found ----------
-    case 'a_lf':
-      lf_table($db);
-      out($db->query("SELECT id, kind AS k, title AS t, description AS d, place AS pl, item_date AS dt, claim AS cl, contact AS c, reporter AS rp, photo AS ph, status AS st FROM lost_found ORDER BY (status = 'pending') DESC, id DESC")->fetchAll());
-    case 'a_lf_save':
-      lf_table($db);
-      $id = (int)($in['id'] ?? 0);
-      $lk = ($in['k'] ?? '') === 'found' ? 'found' : 'lost';
-      $lt = need(s($in['t'] ?? '', 120), 'Item name');
-      $ld = s($in['d'] ?? '', 500);
-      $lp = s($in['pl'] ?? '', 120);
-      $ldt = vdate($in['dt'] ?? '');
-      if (!$ldt) fail('Pick the date.');
-      $lcl = s($in['cl'] ?? '', 160);
-      if ($lcl === '') $lcl = 'Contact The Modern Fisher office';
-      $lc = s($in['c'] ?? '', 120);
-      $lr = s($in['rp'] ?? '', 80);
-      $lph = (string)($in['ph'] ?? '');
-      if (!preg_match('/^[A-Za-z0-9._\-]{0,200}$/', $lph)) $lph = '';
-      $lst = in_array($in['st'] ?? '', ['pending', 'open', 'claimed'], true) ? $in['st'] : 'open';
-      if ($id) $db->prepare('UPDATE lost_found SET kind=?, title=?, description=?, place=?, item_date=?, claim=?, contact=?, reporter=?, photo=?, status=? WHERE id=?')->execute([$lk, $lt, $ld, $lp, $ldt, $lcl, $lc, $lr, $lph, $lst, $id]);
-      else $db->prepare('INSERT INTO lost_found (kind, title, description, place, item_date, claim, contact, reporter, photo, status) VALUES (?,?,?,?,?,?,?,?,?,?)')->execute([$lk, $lt, $ld, $lp, $ldt, $lcl, $lc, $lr, $lph, $lst]);
-      out(true);
-    case 'a_lf_status':
-      lf_table($db);
-      $lst = in_array($in['st'] ?? '', ['pending', 'open', 'claimed'], true) ? $in['st'] : 'open';
-      $db->prepare('UPDATE lost_found SET status = ? WHERE id = ?')->execute([$lst, (int)($in['id'] ?? 0)]);
-      out(true);
-    case 'a_lf_del':
-      lf_table($db);
-      $db->prepare('DELETE FROM lost_found WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
-      out(true);
-
-    // ---------- admin: event calendar ----------
-    case 'a_events':
-      ev_table($db);
-      out($db->query('SELECT id, title AS t, event_date AS dt, end_date AS ed, when_text AS w, venue AS v, description AS d, status AS st FROM events ORDER BY event_date DESC, id DESC')->fetchAll());
-    case 'a_event_save':
-      ev_table($db);
-      $id = (int)($in['id'] ?? 0);
-      $et = need(s($in['t'] ?? '', 160), 'Event name');
-      $edt = vdate($in['dt'] ?? '');
-      if (!$edt) fail('Pick the event date.');
-      $eedRaw = (string)($in['ed'] ?? '');
-      $eed = $eedRaw === '' ? null : vdate($eedRaw);
-      if ($eedRaw !== '' && !$eed) fail('The end date is not valid.');
-      if ($eed && $eed < $edt) fail('The end date must be on or after the start date.');
-      $ew = s($in['w'] ?? '', 60); $ev = s($in['v'] ?? '', 120); $ed2 = s($in['d'] ?? '', 500);
-      $stt = ($in['st'] ?? '') === 'draft' ? 'draft' : 'published';
-      if ($id) $db->prepare('UPDATE events SET title=?, event_date=?, end_date=?, when_text=?, venue=?, description=?, status=? WHERE id=?')->execute([$et, $edt, $eed, $ew, $ev, $ed2, $stt, $id]);
-      else $db->prepare('INSERT INTO events (title, event_date, end_date, when_text, venue, description, status) VALUES (?,?,?,?,?,?,?)')->execute([$et, $edt, $eed, $ew, $ev, $ed2, $stt]);
-      out(true);
-    case 'a_event_del':
-      ev_table($db);
-      $db->prepare('DELETE FROM events WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
       out(true);
 
     // ---------- admin: campus announcements ----------
