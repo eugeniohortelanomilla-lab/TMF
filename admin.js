@@ -20,7 +20,7 @@ async function api(r, body, form) {
 let tt; function toast(m, bad) { const t = $('#toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(tt); tt = setTimeout(() => t.className = '', 3200); }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
-const TABS = [['dash','Dashboard'], ['st','Stories'], ['an','Announcements'], ['fn','Entertainment'], ['rq','Coverage requests'], ['cm','Comments'], ['sc','Scoreboard'], ['nl','Newsletters'], ['se','Site settings'], ['us','Users'], ['ac','Account'], ['bk','Backup']];
+const TABS = [['dash','Dashboard'], ['st','Stories'], ['an','Announcements'], ['fn','Entertainment'], ['tr','Trivia'], ['lf','Lost and found'], ['ev','Events'], ['rq','Coverage requests'], ['cm','Comments'], ['sc','Scoreboard'], ['nl','Newsletters'], ['se','Site settings'], ['us','Users'], ['ac','Account'], ['bk','Backup']];
 function nav(p) {
   $('#tabs').innerHTML = TABS.filter(t => (t[0] != 'us' && t[0] != 'se') || ME.role == 'admin').map(t => {
     const n = t[0] == 'rq' ? p?.pend_req : t[0] == 'cm' ? p?.pend_com : 0;
@@ -106,10 +106,52 @@ function fnform(id, kind) {
   });
 }
 
+/* ---------- trivia ---------- */
+PANES.tr = async () => {
+  const a = await api('a_trivia'); DATA.tr = a;
+  return `<div class="tb"><h2 style="margin:0">Trivia questions</h2><button class="btn" data-a="trnew">+ New question</button></div><p class="by" style="margin-top:0">Each time a reader plays, they get 10 random published questions. You have ${a.length} saved.</p><table><tr><th>Question</th><th>Correct answer</th><th>Actions</th></tr>${a.map(x => `<tr><td><b>${esc(x.q)}</b> ${x.st == 'draft' ? '<span class="pill d">Draft</span>' : ''}<br><span class="by">${esc(x.tp || 'No topic')}</span></td><td>${esc(x.ans)}. ${esc(x[x.ans.toLowerCase()])}</td><td><button class="btn sm" data-a="tredit" data-i="${x.id}">Edit</button><button class="btn sm dng" data-a="trdel" data-i="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="3">No questions yet.</td></tr>'}</table>`;
+};
+function trform(id) {
+  const x = DATA.tr.find(v => v.id == id) || {tp:'', q:'', a:'', b:'', c:'', d:'', ans:'A', ex:'', st:'published'}, dg = $('#dg');
+  dg.innerHTML = `<form id="trf"><h3>${id ? 'Edit question' : 'New trivia question'}</h3><label>Topic (optional)<input name="tp" maxlength="40" placeholder="Campus, Cebu, Sports…" value="${esc(x.tp)}"></label><label>Question<textarea name="q" required maxlength="300" style="min-height:70px">${esc(x.q)}</textarea></label><div class="row"><label>Option A<input name="a" required maxlength="160" value="${esc(x.a)}"></label><label>Option B<input name="b" required maxlength="160" value="${esc(x.b)}"></label></div><div class="row"><label>Option C (optional)<input name="c" maxlength="160" value="${esc(x.c)}"></label><label>Option D (optional)<input name="d" maxlength="160" value="${esc(x.d)}"></label></div><div class="row"><label>Correct answer<select name="ans">${['A', 'B', 'C', 'D'].map(k => `<option${k == x.ans ? ' selected' : ''}>${k}</option>`).join('')}</select></label><label>Status<select name="st"><option value="published"${x.st == 'published' ? ' selected' : ''}>Published</option><option value="draft"${x.st == 'draft' ? ' selected' : ''}>Draft (hidden)</option></select></label></div><label>Explanation shown after answering (optional)<input name="ex" maxlength="400" value="${esc(x.ex)}"></label><div class="acts"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
+  dg.showModal(); $('#xc').onclick = () => dg.close();
+  $('#trf').onsubmit = guard(async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); await api('a_trivia_save', {id:id || 0, ...d}); dg.close(); toast('Question saved.'); render(); });
+}
+
+/* ---------- lost and found ---------- */
+const LFS = {pending:'Waiting for approval', open:'Showing', claimed:'Claimed'};
+PANES.lf = async () => {
+  const a = await api('a_lf'); DATA.lf = a; const pend = a.filter(x => x.st == 'pending').length;
+  return `<div class="tb"><h2 style="margin:0">Lost and found</h2><button class="btn" data-a="lfnew">+ New item</button></div><p class="by" style="margin-top:0">Reports from readers wait here until you set them to “Showing”. ${pend ? `<b>${pend} waiting for approval.</b>` : ''} The contact details are private and only you can see them.</p><table><tr><th>Item</th><th>Status</th><th>Actions</th></tr>${a.map(x => `<tr><td><span class="pill ${x.k == 'lost' ? 'r' : 'g'}">${x.k == 'lost' ? 'Lost' : 'Found'}</span> <b>${esc(x.t)}</b><br><span class="by">${esc(x.pl)} · ${fmt(x.dt)}${x.rp ? ' · reported by ' + esc(x.rp) : ''}${x.c ? ' · contact: ' + esc(x.c) : ''}</span></td><td><select data-lfst="${x.id}" aria-label="Status">${Object.keys(LFS).map(k => `<option value="${k}"${k == x.st ? ' selected' : ''}>${LFS[k]}</option>`).join('')}</select></td><td><button class="btn sm" data-a="lfedit" data-i="${x.id}">Edit</button><button class="btn sm dng" data-a="lfdel" data-i="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="3">No items yet.</td></tr>'}</table>`;
+};
+function lfform(id) {
+  const x = DATA.lf.find(v => v.id == id) || {k:'lost', t:'', d:'', pl:'', dt:new Date().toISOString().slice(0, 10), cl:'Contact The Modern Fisher office', c:'', rp:'', ph:'', st:'open'}, dg = $('#dg');
+  dg.innerHTML = `<form id="lff"><h3>${id ? 'Edit item' : 'New lost and found item'}</h3><div class="row"><label>This item was<select name="k"><option value="lost"${x.k == 'lost' ? ' selected' : ''}>Lost</option><option value="found"${x.k == 'found' ? ' selected' : ''}>Found</option></select></label><label>Status<select name="st">${Object.keys(LFS).map(k => `<option value="${k}"${k == x.st ? ' selected' : ''}>${LFS[k]}</option>`).join('')}</select></label></div><label>Item name<input name="t" required maxlength="120" value="${esc(x.t)}"></label><label>Description<textarea name="d" maxlength="500">${esc(x.d)}</textarea></label><div class="row"><label>Where<input name="pl" maxlength="120" value="${esc(x.pl)}"></label><label>Date<input type="date" name="dt" required value="${x.dt}"></label></div><label>Where to claim it (shown to the public)<input name="cl" maxlength="160" value="${esc(x.cl)}"></label><div class="row"><label>Reporter name (private)<input name="rp" maxlength="80" value="${esc(x.rp)}"></label><label>Reporter contact (private)<input name="c" maxlength="120" value="${esc(x.c)}"></label></div><label>Photo (optional)<input type="file" name="ph" accept="image/*"></label>${x.ph ? `<p class="by">Current photo: ${esc(x.ph)} (choose a new one to replace it)</p>` : ''}<div class="acts"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
+  dg.showModal(); $('#xc').onclick = () => dg.close();
+  $('#lff').onsubmit = guard(async e => {
+    e.preventDefault(); const d = new FormData(e.target); let ph = x.ph; const f = d.get('ph');
+    if (f && f.size) { const up = new FormData(); up.append('kind', 'photo'); up.append('file', f); ph = (await api('a_upload', null, up)).file; }
+    await api('a_lf_save', {id:id || 0, k:d.get('k'), st:d.get('st'), t:d.get('t'), d:d.get('d'), pl:d.get('pl'), dt:d.get('dt'), cl:d.get('cl'), rp:d.get('rp'), c:d.get('c'), ph});
+    dg.close(); toast('Saved.'); render();
+  });
+}
+
+/* ---------- event calendar ---------- */
+PANES.ev = async () => {
+  const a = await api('a_events'); DATA.ev = a;
+  return `<div class="tb"><h2 style="margin:0">Event calendar</h2><button class="btn" data-a="evnew">+ New event</button></div><p class="by" style="margin-top:0">Events appear on the home page and in the calendar. You can also add an approved coverage request to the calendar from the Requests page.</p><table><tr><th>Event</th><th>When</th><th>Actions</th></tr>${a.map(x => `<tr><td><b>${esc(x.t)}</b> ${x.st == 'draft' ? '<span class="pill d">Draft</span>' : ''}<br><span class="by">${esc(x.v)}</span></td><td class="by">${fmt(x.dt)}${x.ed ? ' to ' + fmt(x.ed) : ''}${x.w ? '<br>' + esc(x.w) : ''}</td><td><button class="btn sm" data-a="evedit" data-i="${x.id}">Edit</button><button class="btn sm dng" data-a="evdel" data-i="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="3">No events yet.</td></tr>'}</table>`;
+};
+function evform(id) {
+  const x = DATA.ev.find(v => v.id == id) || {t:'', dt:new Date().toISOString().slice(0, 10), ed:'', w:'', v:'', d:'', st:'published'}, dg = $('#dg');
+  dg.innerHTML = `<form id="evf"><h3>${id ? 'Edit event' : 'New event'}</h3><label>Event name<input name="t" required maxlength="160" value="${esc(x.t)}"></label><div class="row"><label>Date<input type="date" name="dt" required value="${x.dt}"></label><label>Last day (optional, for events that run many days)<input type="date" name="ed" value="${x.ed || ''}"></label></div><div class="row"><label>Time (optional)<input name="w" maxlength="60" placeholder="8:00 AM" value="${esc(x.w)}"></label><label>Venue (optional)<input name="v" maxlength="120" value="${esc(x.v)}"></label></div><label>Details (optional)<textarea name="d" maxlength="500">${esc(x.d)}</textarea></label><label>Status<select name="st"><option value="published"${x.st == 'published' ? ' selected' : ''}>Published</option><option value="draft"${x.st == 'draft' ? ' selected' : ''}>Draft (hidden)</option></select></label><div class="acts"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
+  dg.showModal(); $('#xc').onclick = () => dg.close();
+  $('#evf').onsubmit = guard(async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); await api('a_event_save', {id:id || 0, ...d}); dg.close(); toast('Event saved.'); render(); });
+}
+
 /* ---------- coverage requests ---------- */
 PANES.rq = async () => {
   const r = await api('a_requests'); DATA.rq = r; const s = F.rq;
-  return `<div class="tb"><h2 style="margin:0">Coverage requests</h2><select id="frq"><option value="">All statuses</option>${['Pending','Approved','Declined','Done'].map(x => `<option${x == s ? ' selected' : ''}>${x}</option>`).join('')}</select></div>` + (r.filter(q => !s || q.st == s).map(q => `<div class="card2 item"><b style="font-size:1.1rem">${esc(q.e)}</b> <span class="pill ${q.st == 'Approved' || q.st == 'Done' ? 'g' : q.st == 'Declined' ? 'r' : ''}">${q.st}</span><br><span class="by">Ref ${esc(q.ref)} · received ${fmt(q.created_at)}</span><dl><dt>From</dt><dd>${esc(q.n)} (${esc(q.r)})</dd><dt>Contact</dt><dd>${esc(q.c)}</dd><dt>Organization</dt><dd>${esc(q.o)}</dd><dt>Event date</dt><dd>${fmt(q.d)}</dd><dt>Time and venue</dt><dd>${esc(q.v)}</dd><dt>Coverage</dt><dd>${esc(q.t)}</dd><dt>Notes</dt><dd>${esc(q.m)}</dd></dl><label>Reply<textarea data-rt="${q.id}">${esc(q.re)}</textarea></label><div class="ar"><select data-rs="${q.id}">${['Pending','Approved','Declined','Done'].map(x => `<option${x == q.st ? ' selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" data-a="rsave" data-i="${q.id}">Save reply and status</button>${/@/.test(q.c) ? `<a class="btn sm ghost" id="em${q.id}" href="mailto:${esc(q.c)}?subject=${encodeURIComponent('Re: Coverage request ' + q.ref + ' – ' + q.e)}&body=${encodeURIComponent(q.re || '')}">Email reply</a>` : ''}<button class="btn sm dng" data-a="rdel" data-i="${q.id}">Delete</button></div></div>`).join('') || '<p>No coverage requests found.</p>');
+  return `<div class="tb"><h2 style="margin:0">Coverage requests</h2><select id="frq"><option value="">All statuses</option>${['Pending','Approved','Declined','Done'].map(x => `<option${x == s ? ' selected' : ''}>${x}</option>`).join('')}</select></div>` + (r.filter(q => !s || q.st == s).map(q => `<div class="card2 item"><b style="font-size:1.1rem">${esc(q.e)}</b> <span class="pill ${q.st == 'Approved' || q.st == 'Done' ? 'g' : q.st == 'Declined' ? 'r' : ''}">${q.st}</span><br><span class="by">Ref ${esc(q.ref)} · received ${fmt(q.created_at)}</span><dl><dt>From</dt><dd>${esc(q.n)} (${esc(q.r)})</dd><dt>Contact</dt><dd>${esc(q.c)}</dd><dt>Organization</dt><dd>${esc(q.o)}</dd><dt>Event date</dt><dd>${fmt(q.d)}</dd><dt>Time and venue</dt><dd>${esc(q.v)}</dd><dt>Coverage</dt><dd>${esc(q.t)}</dd><dt>Notes</dt><dd>${esc(q.m)}</dd></dl><label>Reply<textarea data-rt="${q.id}">${esc(q.re)}</textarea></label><div class="ar"><select data-rs="${q.id}">${['Pending','Approved','Declined','Done'].map(x => `<option${x == q.st ? ' selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" data-a="rsave" data-i="${q.id}">Save reply and status</button>${/@/.test(q.c) ? `<a class="btn sm ghost" id="em${q.id}" href="mailto:${esc(q.c)}?subject=${encodeURIComponent('Re: Coverage request ' + q.ref + ' – ' + q.e)}&body=${encodeURIComponent(q.re || '')}">Email reply</a>` : ''}<button class="btn sm ghost" data-a="rcal" data-i="${q.id}">Add to calendar</button><button class="btn sm dng" data-a="rdel" data-i="${q.id}">Delete</button></div></div>`).join('') || '<p>No coverage requests found.</p>');
 };
 
 /* ---------- comments ---------- */
@@ -188,6 +230,13 @@ $('#pane').addEventListener('click', guard(async e => {
   else if (a == 'ndel') { if (confirm('Remove this newsletter from the archive?')) { await api('a_nl_del', {id:i}); render(); } }
   else if (a == 'unew') uform();
   else if (a == 'udel') { if (confirm('Delete this user?')) { await api('a_user_del', {id:i}); render(); } }
+  else if (a == 'trnew') trform(); else if (a == 'tredit') trform(i);
+  else if (a == 'trdel') { if (confirm('Delete this question?')) { await api('a_trivia_del', {id:i}); toast('Question deleted.'); render(); } }
+  else if (a == 'lfnew') lfform(); else if (a == 'lfedit') lfform(i);
+  else if (a == 'lfdel') { if (confirm('Delete this item?')) { await api('a_lf_del', {id:i}); toast('Item deleted.'); render(); } }
+  else if (a == 'evnew') evform(); else if (a == 'evedit') evform(i);
+  else if (a == 'evdel') { if (confirm('Delete this event?')) { await api('a_event_del', {id:i}); toast('Event deleted.'); render(); } }
+  else if (a == 'rcal') { const q = DATA.rq.find(v => v.id == i); await api('a_event_save', {id:0, t:q.e, dt:q.d, ed:'', w:'', v:q.v, d:'', st:'published'}); toast('Added to the event calendar.'); }
   else if (a == 'fnnew') fnform(0, b.dataset.k); else if (a == 'fnedit') fnform(i);
   else if (a == 'fndel') { if (confirm('Delete this post?')) { await api('a_fun_del', {id:i}); toast('Post deleted.'); render(); } }
   else if (a == 'annew') annform(); else if (a == 'anedit') annform(i);
@@ -207,6 +256,7 @@ $('#pane').addEventListener('click', guard(async e => {
 }));
 $('#pane').addEventListener('input', e => { if (e.target.id == 'fq') { F.q = e.target.value; rows(); } });
 $('#pane').addEventListener('change', guard(async e => {
+  if (e.target.dataset.lfst) { await api('a_lf_status', {id:e.target.dataset.lfst, st:e.target.value}); toast('Status updated.'); render(); return; }
   if (e.target.dataset.mvid) { await api('a_fun_move', {id:e.target.dataset.mvid, k:e.target.value}); toast('Moved to ' + FK[e.target.value] + '.'); render(); return; }
   return chg(e);
 }));

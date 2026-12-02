@@ -1,6 +1,6 @@
 -- The Modern Fisher database. Run this in phpMyAdmin (Import tab) or paste it in the SQL tab.
-CREATE DATABASE IF NOT EXISTS modern_fisher CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE modern_fisher;
+CREATE DATABASE IF NOT EXISTS TMF CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE TMF;
 
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,

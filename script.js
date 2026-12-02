@@ -16,7 +16,7 @@ const LS = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d } c
 const SV = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-PH', {month:'short', day:'numeric', year:'numeric'}) : '';
-let ST = [], SC = [], NL = [], AN = [], FUN = [], SET = SET0, demo = false, T, WX = null;
+let ST = [], SC = [], NL = [], AN = [], FUN = [], EV = [], LF = [], SET = SET0, demo = false, T, WX = null;
 const view = $('#view');
 
 /* ---------- data layer: MySQL through api/index.php, with a demo fallback ---------- */
@@ -32,6 +32,8 @@ async function load() {
     try { SET = {...SET0, ...(await api('settings'))}; } catch (e) {}
     try { AN = await api('announcements'); } catch (e) { AN = []; }
     try { FUN = await api('fun'); } catch (e) { FUN = []; }
+    try { EV = await api('events'); } catch (e) { EV = []; }
+    try { LF = await api('lostfound'); } catch (e) { LF = []; }
   } catch (e) {
     demo = true; $('#demo').hidden = false;
     ST = TMF.A.map(a => ({...a}));
@@ -46,7 +48,7 @@ function applySettings() {
   $('#f-about').textContent = S.about || '';
   $('#f-mast').innerHTML = (S.masthead || []).map(m => `<li>${esc(m.role)}: ${m.name ? esc(m.name) : '<span class="tba">To be announced</span>'}</li>`).join('');
   const c = S.contact || {};
-  $('#f-contact').innerHTML = (c.office ? `<li>${esc(c.office)}</li>` : '') + (c.email ? `<li><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></li>` : '') + (c.phone ? `<li>${esc(c.phone)}</li>` : '') + '<li><a href="admin.html" class="lnk">Admin panel</a></li>';
+  $('#f-contact').innerHTML = (c.office ? `<li>${esc(c.office)}</li>` : '') + (c.email ? `<li><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></li>` : '') + (c.phone ? `<li>${esc(c.phone)}</li>` : '');
   $$('.fb-link').forEach(a => a.href = S.facebook || 'https://www.facebook.com/');
   $('#ct').innerHTML = (S.coverage_types || SET0.coverage_types).map(t => `<option>${esc(t)}</option>`).join('');
 }
@@ -100,7 +102,7 @@ function side() {
   const L = all(), mr = L.slice().sort((a, b) => b.v - a.v).slice(0, 5), t = {};
   L.forEach(a => (a.g || []).forEach(g => t[g] = (t[g] || 0) + 1));
   const tg = Object.keys(t).slice(0, 10);
-  return `<aside><div class="panel"><h3>Most read</h3><ol class="mr">${mr.map(a => `<li><a href="#s/${a.id}">${esc(a.t)}</a></li>`).join('')}</ol></div>${tg.length ? `<div class="panel"><h3>Trending</h3><div class="chips">${tg.map(g => `<a class="chip" href="#q/${encodeURIComponent(g)}">#${esc(g)}</a>`).join('')}</div></div>` : ''}<div id="wxslot">${wxHtml()}</div></aside>`;
+  return `<aside><div class="panel"><h3>Most read</h3><ol class="mr">${mr.map(a => `<li><a href="#s/${a.id}">${esc(a.t)}</a></li>`).join('')}</ol></div>${tg.length ? `<div class="panel"><h3>Trending</h3><div class="chips">${tg.map(g => `<a class="chip" href="#q/${encodeURIComponent(g)}">#${esc(g)}</a>`).join('')}</div></div>` : ''}<div class="panel"><h3>Campus trivia</h3><p class="by" style="margin:0 0 10px">Think you know your campus? Take a quick quiz.</p><a class="btn" href="#trivia">Play now</a></div><div id="wxslot">${wxHtml()}</div></aside>`;
 }
 
 /* ---------- views ---------- */
@@ -198,6 +200,62 @@ function lightbox(i) {
   o.classList.toggle('single', GAL.length < 2); lbShow(i); o.hidden = false;
 }
 document.addEventListener('click', e => { const i = e.target.closest('[data-gi]'); if (i) lightbox(+i.dataset.gi); });
+/* ---------- trivia, lost and found, event calendar ---------- */
+const ld = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const DEMOQ = [
+  {id:1, tp:'Campus', q:'What is the name of the official student publication of CTU – Daanbantayan Campus?', o:[{k:'A', t:'The Modern Fisher'}, {k:'B', t:'The Daily Wave'}, {k:'C', t:'Campus Voice'}], a:'A', ex:'The Modern Fisher is the official student publication.'},
+  {id:2, tp:'Cebu', q:'Daanbantayan is a town in which province?', o:[{k:'A', t:'Bohol'}, {k:'B', t:'Cebu'}, {k:'C', t:'Leyte'}], a:'B', ex:'Daanbantayan is in northern Cebu.'}
+];
+function lfHome() {
+  const l = LF.filter(x => x.st == 'open').slice(0, 4);
+  return (l.length ? l.map(x => `<a class="lfr" href="#lost"><span class="lfb ${x.k}">${x.k == 'lost' ? 'Lost' : 'Found'}</span><div><b>${esc(x.t)}</b><small>${esc(x.pl)}${x.pl ? ' · ' : ''}${fmt(x.dt)}</small></div></a>`).join('') : '<p class="by">No items reported right now.</p>') + '<a class="more2" href="#lost">See all and report an item →</a>';
+}
+function evHome() {
+  const t = ld(new Date()), l = EV.filter(e => (e.ed || e.dt) >= t).slice(0, 5);
+  return (l.length ? l.map(e => { const d = new Date(e.dt + 'T00:00:00'); return `<a class="evr" href="#events"><div class="ad"><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-PH', {month:'short'})}</small></div><div><b>${esc(e.t)}</b><small>${esc(e.w)}${e.w && e.v ? ' · ' : ''}${esc(e.v)}</small></div></a>`; }).join('') : '<p class="by">No upcoming events yet.</p>') + '<a class="more2" href="#events">See the full calendar →</a>';
+}
+async function trivia() {
+  view.innerHTML = '<div class="sk" style="height:300px;margin:26px 0"></div>';
+  let qs = []; try { qs = demo ? DEMOQ : await api('trivia'); } catch (e) {}
+  if (!qs.length) { view.innerHTML = '<div class="pg"><h2>Campus trivia</h2><span class="by">No trivia questions yet. Check back soon.</span></div>'; return; }
+  view.innerHTML = `<div class="pg"><h2>Campus trivia</h2><span class="by">${qs.length} questions. Pick one answer for each, then check your score.</span></div><div id="tres"></div><form id="tq" class="tq">${qs.map((q, i) => `<fieldset class="tn" data-id="${q.id}"><legend>${i + 1}. ${esc(q.q)}${q.tp ? `<em class="tg" style="--c:var(--m)">${esc(q.tp)}</em>` : ''}</legend>${q.o.map(o => `<label class="op"><input type="radio" name="q${q.id}" value="${o.k}"><span><b>${o.k}.</b> ${esc(o.t)}</span></label>`).join('')}<p class="tex" hidden></p></fieldset>`).join('')}<button class="btn" type="submit">Check my answers</button><div class="ok" id="tok" role="status"></div></form>`;
+  $('#tq').onsubmit = async e => {
+    e.preventDefault(); const ans = {}; qs.forEach(q => { const c = $(`input[name=q${q.id}]:checked`); if (c) ans[q.id] = c.value; });
+    const o = $('#tok'); o.className = 'ok show bad';
+    if (Object.keys(ans).length < qs.length) { o.textContent = 'Please answer every question first.'; return; }
+    let r; try { r = demo ? (() => { const res = qs.map(q => ({id:q.id, ok:ans[q.id] == q.a, answer:q.a, ex:q.ex})); return {score:res.filter(x => x.ok).length, total:res.length, results:res}; })() : await api('trivia_check', {answers:ans}); } catch (x) { o.textContent = x.message; return; }
+    o.className = 'ok'; r.results.forEach(x => { const f = $(`.tn[data-id="${x.id}"]`); if (!f) return; f.classList.add(x.ok ? 'good' : 'wrong'); $$('input', f).forEach(i => i.disabled = true); $$('.op', f).forEach(l => { const v = $('input', l).value; if (v == x.answer) l.classList.add('right'); else if ($('input', l).checked) l.classList.add('miss'); }); const p = $('.tex', f); p.hidden = false; p.textContent = (x.ok ? '✔ Correct. ' : '✘ The correct answer is ' + x.answer + '. ') + (x.ex || ''); });
+    $('#tq button').remove(); const pct = Math.round(r.score / Math.max(1, r.total) * 100);
+    $('#tres').innerHTML = `<div class="panel tscore"><h3>Your score</h3><b>${r.score} / ${r.total}</b><p>${pct >= 80 ? 'Excellent! You really know your campus.' : pct >= 50 ? 'Nice job! Try again to beat your score.' : 'Good try! Read the news and play again.'}</p><button class="btn" id="tagain">Play again</button></div>`;
+    $('#tagain').onclick = () => trivia(); scrollTo({top:0, behavior:'smooth'});
+  };
+}
+let lfF = 'all';
+function lostPage() {
+  const l = LF.filter(x => lfF == 'all' || x.k == lfF);
+  view.innerHTML = `<div class="pg"><h2>Lost and found</h2><span class="by">Lost or found something on campus? Report it below. The staff will post it after a quick review.</span></div><div class="ftabs">${['all', 'lost', 'found'].map(k => `<a href="#lost" data-lf="${k}" class="${lfF == k ? 'on' : ''}">${k == 'all' ? 'All items' : k == 'lost' ? 'Lost' : 'Found'}</a>`).join('')}</div><div class="lfg">${l.length ? l.map(x => `<article class="lfc${x.st == 'claimed' ? ' done' : ''}">${x.ph ? `<img loading="lazy" src="${esc(fimg(x.ph))}" alt="">` : ''}<div class="lfi"><span class="lfb ${x.k}">${x.k == 'lost' ? 'Lost' : 'Found'}</span>${x.st == 'claimed' ? '<span class="lfb claimed">Claimed</span>' : ''}<h4>${esc(x.t)}</h4>${x.d ? `<p>${esc(x.d)}</p>` : ''}<small>📍 ${esc(x.pl || 'Not specified')} · ${fmt(x.dt)}</small><small>${esc(x.cl)}</small></div></article>`).join('') : '<p class="by">No items to show.</p>'}</div>
+  <section class="blk"><h3><span>Report an item</span></h3><form id="lff" class="card3" novalidate><div class="row"><label>This item was<select name="k"><option value="lost">Lost</option><option value="found">Found</option></select></label><label>Item name<input name="t" required maxlength="120" placeholder="Black umbrella, ID, water bottle…"></label></div><label>Description (color, brand, marks)<textarea name="d" maxlength="500"></textarea></label><div class="row"><label>Where<input name="pl" required maxlength="120" placeholder="Room, building, or area"></label><label>Date<input type="date" name="dt" required></label></div><div class="row"><label>Your name<input name="n" required maxlength="80"></label><label>Your contact (only the staff can see this)<input name="c" required maxlength="120" placeholder="Phone or email"></label></div><input class="hp" name="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn" type="submit">Send report</button><div class="ok" id="lok" role="status"></div></form></section>`;
+  $('#lff').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, o = $('#lok'); o.className = 'ok show bad';
+    if ($$('[required]', f).some(x => !x.value.trim())) { o.textContent = 'Please complete all required fields.'; return; }
+    try { if (!demo) await api('lf_report', Object.fromEntries(new FormData(f))); o.className = 'ok show'; o.textContent = 'Thank you! The staff will review your report before it appears.'; f.reset(); } catch (x) { o.textContent = x.message; }
+  };
+}
+let cal = null;
+function eventsPage() {
+  if (!cal) { const n = new Date(); cal = {y:n.getFullYear(), m:n.getMonth(), sel:null}; }
+  const {y, m} = cal, days = new Date(y, m + 1, 0).getDate(), start = new Date(y, m, 1).getDay(), tod = ld(new Date()), by = {}, inMonth = [];
+  EV.forEach(e => { let d = new Date(e.dt + 'T00:00:00'); const end = new Date((e.ed || e.dt) + 'T00:00:00'); let hit = false; for (let i = 0; i < 31 && d <= end; i++, d.setDate(d.getDate() + 1)) if (d.getFullYear() == y && d.getMonth() == m) { (by[d.getDate()] = by[d.getDate()] || []).push(e); hit = true; } if (hit) inMonth.push(e); });
+  const list = (cal.sel ? by[cal.sel] || [] : inMonth).slice().sort((a, b) => a.dt < b.dt ? -1 : 1);
+  let cells = ''; for (let i = 0; i < start; i++) cells += '<span></span>';
+  for (let d = 1; d <= days; d++) { const k = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; cells += `<button class="cd${by[d] ? ' has' : ''}${cal.sel == d ? ' sel' : ''}${k == tod ? ' today' : ''}" data-cd="${d}" aria-label="${d}">${d}${by[d] ? `<i>${by[d].length}</i>` : ''}</button>`; }
+  view.innerHTML = `<div class="pg"><h2>Event calendar</h2><span class="by">Campus activities and schedules. Click a date to see its events.</span></div><div class="calw"><div class="calh"><button class="btn ghost" data-cal="-1" aria-label="Previous month">‹</button><b>${new Date(y, m, 1).toLocaleDateString('en-PH', {month:'long', year:'numeric'})}</b><button class="btn ghost" data-cal="1" aria-label="Next month">›</button></div><div class="calg"><small>Sun</small><small>Mon</small><small>Tue</small><small>Wed</small><small>Thu</small><small>Fri</small><small>Sat</small>${cells}</div></div><section class="blk"><h3><span>${cal.sel ? 'Events on ' + new Date(y, m, cal.sel).toLocaleDateString('en-PH', {month:'long', day:'numeric'}) : 'Events this month'}</span>${cal.sel ? '<a href="#events" data-cal="all">Show the whole month</a>' : ''}</h3>${list.length ? list.map(e => { const d = new Date(e.dt + 'T00:00:00'); return `<div class="evr big"><div class="ad"><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-PH', {month:'short'})}</small></div><div><b>${esc(e.t)}</b><small>${e.ed && e.ed != e.dt ? fmt(e.dt) + ' to ' + fmt(e.ed) + ' · ' : ''}${esc(e.w)}${e.w && e.v ? ' · ' : ''}${esc(e.v)}</small>${e.d ? `<p>${esc(e.d)}</p>` : ''}</div></div>`; }).join('') : '<p class="by">No events for this period.</p>'}</section>`;
+}
+document.addEventListener('click', e => {
+  const f = e.target.closest('[data-lf]'); if (f) { e.preventDefault(); lfF = f.dataset.lf; lostPage(); return; }
+  const c = e.target.closest('[data-cal]'); if (c) { e.preventDefault(); if (c.dataset.cal == 'all') cal.sel = null; else { cal.m += +c.dataset.cal; if (cal.m < 0) { cal.m = 11; cal.y--; } if (cal.m > 11) { cal.m = 0; cal.y++; } cal.sel = null; } eventsPage(); return; }
+  const d = e.target.closest('[data-cd]'); if (d) { const n = +d.dataset.cd; cal.sel = cal.sel == n ? null : n; eventsPage(); }
+});
 function list(h, l) { view.innerHTML = `<div class="pg"><h2>${h}</h2><span class="by">${l.length} ${l.length == 1 ? 'story' : 'stories'}</span></div><section class="blk"><div class="grid3">${l.length ? l.map(card).join('') : '<p>No stories found.</p>'}</div></section>`; }
 function route() {
   clearInterval(T); $('#rp').style.width = '0';
@@ -207,14 +265,17 @@ function route() {
   else if (p[0] == 'c' && C[p[1]]) list(C[p[1]][0], all().filter(a => a.cat == p[1]));
   else if (p[0] == 'q') { const q = decodeURIComponent(p.slice(1).join('/')).toLowerCase(); list('Results for “' + esc(q) + '”', all().filter(a => (a.t + a.d + a.b + (a.g || []).join(' ')).toLowerCase().includes(q))); }
   else if (p[0] == 'entertainment') fun(p);
+  else if (h == 'trivia') trivia();
+  else if (h == 'lost') { lfF = 'all'; lostPage(); }
+  else if (h == 'events') { cal = null; eventsPage(); }
   else if (h == 'saved') { const s = LS('tmf_saved', []); list('Saved stories', all().filter(a => s.includes(String(a.id)))); }
   else home();
   window.scrollTo(0, 0);
-  $$('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') == '#' + (p[0] == 'c' ? h : p[0] == 'entertainment' ? 'entertainment' : h == 'saved' ? 'saved' : p[0] == '' ? '' : '~')));
+  $$('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') == '#' + (p[0] == 'c' ? h : p[0] == 'entertainment' ? 'entertainment' : (h == 'saved' || h == 'trivia') ? h : p[0] == '' ? '' : '~')));
 }
 
 /* ---------- page setup ---------- */
-$('#nav').innerHTML = '<a href="#">Home</a>' + Object.keys(C).map(k => `<a href="#c/${k}">${C[k][0]}</a>`).join('') + '<a href="#entertainment">Entertainment</a><a href="#saved">Saved</a><a href="#announcements">Announcements</a><a href="#coverage">Coverage</a><a href="#newsletter">Newsletter</a>';
+$('#nav').innerHTML = '<a href="#">Home</a>' + Object.keys(C).map(k => `<a href="#c/${k}">${C[k][0]}</a>`).join('') + '<a href="#entertainment">Entertainment</a><a href="#trivia">Trivia</a><a href="#saved">Saved</a><a href="#announcements">Announcements</a><a href="#coverage">Coverage</a><a href="#newsletter">Newsletter</a>';
 $('#today').textContent = new Date().toLocaleDateString('en-PH', {weekday:'long', month:'long', day:'numeric'});
 $('#sf').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) location.hash = 'q/' + encodeURIComponent(q); };
 const D = document.documentElement; D.dataset.theme = LS('tmf_t', 0) || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
@@ -243,6 +304,7 @@ f.onsubmit = async e => {
 (async () => {
   view.innerHTML = '<div class="sk" style="height:380px;margin:16px 0"></div><div class="sk" style="height:160px"></div>';
   await load(); applySettings();
+  $('#lf').innerHTML = lfHome(); $('#ev').innerHTML = evHome();
   $('#ann').innerHTML = annHtml(); $('#ann').onclick = e => { const x = e.target.closest('.an'); if (x) x.classList.toggle('open'); };
   $('#tk').innerHTML = (s => s + s)(all().slice(0, 6).map(a => esc(a.t)).join(' &nbsp;◆&nbsp; ') + ' &nbsp;◆&nbsp; ');
   $('#nl').innerHTML = NL.length ? NL.map(n => `<a href="${esc(n.f)}" target="_blank" rel="noopener"><span class="pdf">PDF</span><div><b>${esc(n.t)}</b><span>${esc(n.note || 'Soft copy')} · open / download</span></div></a>`).join('') : '<p class="by">No issues uploaded yet.</p>';
