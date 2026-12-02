@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Modern Fisher | CTU Daanbantayan Campus</title>
+<meta name="description" content="The Modern Fisher, the official student publication of Cebu Technological University – Daanbantayan Campus.">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="rp" aria-hidden="true"></div>
+<header class="hd">
+ <div class="wrap bar1">
+  <a href="#" class="logo"><img src="images/logo.png" alt="The Modern Fisher logo" width="48" height="48"><div><h1>The Modern Fisher</h1><p id="tagline">The Official Student Publication of Cebu Technological University – Daanbantayan Campus</p></div></a>
+  <div class="tools">
+   <form id="sf" role="search"><input id="q" type="search" placeholder="Search" aria-label="Search stories"></form>
+   <button id="th" class="ic" aria-label="Toggle dark mode">🌓</button>
+   <a class="fbtop fb-link" href="https://www.facebook.com/" target="_blank" rel="noopener">Follow</a>
+  </div>
+ </div>
+ <div class="navrow"><nav id="nav" class="wrap" aria-label="Sections"></nav></div>
+</header>
+<div class="wrap subbar"><span id="today"></span><span id="wx" hidden></span><span id="demo" class="demo" hidden>Demo mode · database not connected</span><a class="live fb-link" href="https://www.facebook.com/" target="_blank" rel="noopener"><i></i>Live on Facebook</a></div>
+<div class="wrap"><div class="ticker"><b>Breaking</b><div class="tkw"><div id="tk"></div></div></div></div>
+
+<main id="view" class="wrap" aria-live="polite"></main>
+
+<div class="wrap two">
+ <section class="sec" id="coverage">
+  <h3><span>Request event coverage</span></h3>
+  <form id="cf" novalidate>
+   <div class="row"><label>Your name<input name="n" required autocomplete="name"></label><label>Role<select name="r"><option>Event organizer</option><option>Faculty</option><option>Student organization</option><option>Other</option></select></label></div>
+   <div class="row"><label>Email or contact number<input name="c" required></label><label>Organization or department<input name="o"></label></div>
+   <label>Event name<input name="e" required></label>
+   <div class="row"><label>Event date<input type="date" name="d" required></label><label>Time and venue<input name="v" required></label></div>
+   <label>Coverage needed<select name="t" id="ct"><option>Photos only</option><option>Video only</option><option>Photos or video with article</option></select></label>
+   <label>Notes<textarea name="m" placeholder="Program, key speakers, special requests"></textarea></label>
+   <button class="btn" type="submit">Send coverage request</button>
+   <div class="ok" id="ok" role="status"></div>
+  </form>
+ </section>
+ <div>
+  <section class="sec" id="announcements">
+   <h3><span>Campus announcements</span></h3>
+   <div id="ann"></div>
+  </section>
+  <section class="sec" id="newsletter" style="margin-top:30px">
+   <h3><span>Newsletter archive</span></h3>
+   <div class="arch" id="nl"></div>
+  </section>
+ </div>
+</div>
+
+<footer>
+ <div class="wrap">
+  <div class="cols">
+   <div><h4>The Modern Fisher</h4><p id="f-about"></p><p style="margin-top:12px"><a class="btn fb1 fb-link" href="https://www.facebook.com/" target="_blank" rel="noopener">👍 Like our Facebook page</a></p></div>
+   <div><h4>Masthead</h4><ul id="f-mast"></ul></div>
+   <div><h4>Contact</h4><ul id="f-contact"></ul></div>
+  </div>
+  <div class="copy">© 2026 The Modern Fisher. All rights reserved.</div>
+ </div>
+</footer>
+<button id="top" class="top" aria-label="Back to top" hidden>↑</button>
+<script src="data.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin | The Modern Fisher</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body class="adm-body">
+<div id="gate" class="gate">
+ <form id="lg"><img src="images/logo.png" alt="" width="84" height="84"><h2>Admin sign-in</h2><p class="by">The Modern Fisher</p>
+  <label>Username<input id="un" required autocomplete="username"></label>
+  <label>Password<input type="password" id="pw" required autocomplete="current-password"></label>
+  <button class="btn" type="submit">Sign in</button><p id="le" class="by err"></p><a href="index.html">← Back to the site</a></form>
+</div>
+<div id="app" class="app" hidden>
+ <aside class="sb"><div class="bk"><img src="images/logo.png" alt="" width="40" height="40"><b>The Modern Fisher<small>Admin</small></b></div>
+  <nav id="tabs"></nav>
+  <div class="me"><span id="who"></span><a href="index.html" target="_blank" rel="noopener">View site ↗</a><button id="out" class="btn ghost sm">Sign out</button></div>
+ </aside>
+ <main id="pane"></main>
+</div>
+<dialog id="dg"></dialog><div id="toast" role="status"></div>
+<script src="admin.js"></script>
+</body>
+</html>
