@@ -16,9 +16,18 @@ function need($v, $label) { if ($v === '') fail("$label is required."); return $
 function vdate($d) { $x = DateTime::createFromFormat('Y-m-d', (string)$d); return ($x && $x->format('Y-m-d') === $d) ? $d : null; }
 
 try {
-  $db = new PDO("mysql:host={$cfg['host']};dbname={$cfg['name']};charset={$cfg['charset']}", $cfg['user'], $cfg['pass'],
+  if ($cfg['host'] === '' || $cfg['name'] === '' || $cfg['user'] === '' || $cfg['pass'] === false) {
+    fail('Database is not configured. Set DB_HOST, DB_NAME, DB_USER and DB_PASSWORD in the Render service environment.');
+  }
+  if ($cfg['port'] !== '' && !ctype_digit($cfg['port'])) {
+    fail('DB_PORT must be a numeric TCP port.');
+  }
+  $dsn = "mysql:host={$cfg['host']};";
+  if ($cfg['port'] !== '') $dsn .= "port={$cfg['port']};";
+  $dsn .= "dbname={$cfg['name']};charset={$cfg['charset']}";
+  $db = new PDO($dsn, $cfg['user'], $cfg['pass'],
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
-} catch (Throwable $e) { fail('Database connection failed. Check api/config.php and that MySQL is running.', 500); }
+} catch (Throwable $e) { fail('Could not connect to the configured MySQL database. Verify the DB_* settings and that the database allows connections from Render.', 500); }
 
 $r = $_GET['r'] ?? '';
 $m = $_SERVER['REQUEST_METHOD'];
