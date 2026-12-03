@@ -16,14 +16,28 @@ function need($v, $label) { if ($v === '') fail("$label is required."); return $
 function vdate($d) { $x = DateTime::createFromFormat('Y-m-d', (string)$d); return ($x && $x->format('Y-m-d') === $d) ? $d : null; }
 
 try {
-  $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
-  // TiDB Cloud requires TLS
-  if (defined('PDO::MYSQL_ATTR_SSL_CA')) {
-    $opts[PDO::MYSQL_ATTR_SSL_CA] = '/etc/ssl/certs/ca-certificates.crt';
-    if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) $opts[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+  if ($cfg['host'] === '' || $cfg['name'] === '' || $cfg['user'] === '' || $cfg['pass'] === false) {
+    fail('Database is not configured. Set DB_HOST, DB_NAME, DB_USER and DB_PASSWORD (or DB_PASS) in the Render service environment.');
   }
-  $db = new PDO("mysql:host={$cfg['host']};port={$cfg['port']};dbname={$cfg['name']};charset={$cfg['charset']}", $cfg['user'], $cfg['pass'], $opts);
-} catch (Throwable $e) { fail('Database connection failed. ' . (($cfg['debug'] ?? false) ? $e->getMessage() : 'Check api/config.php and that MySQL is running.'), 500); }
+  if ($cfg['port'] !== '' && !ctype_digit($cfg['port'])) {
+    fail('DB_PORT must be a numeric TCP port.');
+  }
+  $dsn = "mysql:host={$cfg['host']};";
+  if ($cfg['port'] !== '') $dsn .= "port={$cfg['port']};";
+  $dsn .= "dbname={$cfg['name']};charset={$cfg['charset']}";
+  $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
+  $sslCa = $cfg['ssl_ca'];
+  if ($sslCa === '' && is_file('/etc/ssl/certs/ca-certificates.crt')) $sslCa = '/etc/ssl/certs/ca-certificates.crt';
+  if ($sslCa !== '') {
+    if (!is_file($sslCa) || !is_readable($sslCa)) fail('The configured DB_SSL_CA file is not readable.', 500);
+    $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+    $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
+  }
+  $db = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
+} catch (Throwable $e) {
+  error_log('Database connection failed: ' . $e->getMessage());
+  fail('Could not connect to the configured MySQL database. Check the Render logs for the private connection error.', 500);
+}
 
 $r = $_GET['r'] ?? '';
 $m = $_SERVER['REQUEST_METHOD'];
