@@ -50,7 +50,8 @@ if (in_array($r, ['login', 'me', 'logout'], true) || strpos($r, 'a_') === 0) {
   $pre = strtolower((string)($cfg['admin_prefix'] ?? ''));
   if ($pre !== '') {
     $hostname = strtolower(preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? ''));
-    if (strpos($hostname, $pre) !== 0) fail('Not found.', 404);
+    $isLocal = in_array($hostname, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+    if (!$isLocal && strpos($hostname, $pre) !== 0) fail('Not found.', 404);
   }
   $ips = $cfg['admin_allowed_ips'] ?? [];
   if ($ips && !in_array($_SERVER['REMOTE_ADDR'] ?? '', $ips, true)) fail('Not found.', 404);

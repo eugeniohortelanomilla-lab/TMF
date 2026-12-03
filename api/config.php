@@ -15,7 +15,7 @@ return [
   'pass' => $pass,
   'ssl_ca' => $sslCa === false ? '' : $sslCa,
   'charset' => 'utf8mb4',
-  'admin_prefix' => '',
+  'admin_prefix' => getenv('ADMIN_PREFIX') ?: 'admin',
   'admin_allowed_ips' => [],
   'debug' => false,
 ];

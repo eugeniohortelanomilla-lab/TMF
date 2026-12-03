@@ -46,7 +46,7 @@ function applySettings() {
   $('#f-about').textContent = S.about || '';
   $('#f-mast').innerHTML = (S.masthead || []).map(m => `<li>${esc(m.role)}: ${m.name ? esc(m.name) : '<span class="tba">To be announced</span>'}</li>`).join('');
   const c = S.contact || {};
-  $('#f-contact').innerHTML = (c.office ? `<li>${esc(c.office)}</li>` : '') + (c.email ? `<li><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></li>` : '') + (c.phone ? `<li>${esc(c.phone)}</li>` : '') + '<li><a href="admin.html" class="lnk">Admin panel</a></li>';
+  $('#f-contact').innerHTML = (c.office ? `<li>${esc(c.office)}</li>` : '') + (c.email ? `<li><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></li>` : '') + (c.phone ? `<li>${esc(c.phone)}</li>` : '');
   $$('.fb-link').forEach(a => a.href = S.facebook || 'https://www.facebook.com/');
   $('#ct').innerHTML = (S.coverage_types || SET0.coverage_types).map(t => `<option>${esc(t)}</option>`).join('');
 }
