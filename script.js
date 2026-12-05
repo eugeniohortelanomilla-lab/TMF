@@ -16,14 +16,25 @@ const LS = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d } c
 const SV = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-PH', {month:'short', day:'numeric', year:'numeric'}) : '';
-let ST = [], SC = [], NL = [], AN = [], FUN = [], SET = SET0, demo = false, T, WX = null;
+let ST = [], SC = [], NL = [], AN = [], LF = [], EV = [], FUN = [], SET = SET0, demo = false, T, WX = null, CAMPUS_TAB = 'ann', EVENT_MONTH = new Date(new Date().getFullYear(), new Date().getMonth(), 1), EVENT_SELECTED = '';
 const view = $('#view');
 
 /* ---------- data layer: MySQL through api/index.php, with a demo fallback ---------- */
 async function api(r, body) {
   const o = body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {};
-  const res = await fetch(API + r, o), j = await res.json();
-  if (!j.ok) throw new Error(j.error || 'Request failed');
+  let res;
+  try { res = await fetch(API + r, o); }
+  catch (e) {
+    if (location.protocol == 'file:') throw new Error('The site was opened as a file. Open it through XAMPP to use the database.');
+    throw new Error('Cannot reach the site API. Check the deployment and API URL.');
+  }
+  let j;
+  try { j = await res.json(); }
+  catch (e) {
+    if (location.protocol == 'file:') throw new Error('The site was opened as a file. Open it through XAMPP to use the database.');
+    throw new Error(`The site API returned HTTP ${res.status} without JSON. Check that api/index.php is deployed and review the Render logs.`);
+  }
+  if (!res.ok || !j.ok) throw new Error(j.error || `The site API returned HTTP ${res.status}.`);
   return j.data;
 }
 async function load() {
@@ -31,9 +42,21 @@ async function load() {
     [ST, SC, NL] = await Promise.all([api('stories'), api('scores'), api('newsletters')]);
     try { SET = {...SET0, ...(await api('settings'))}; } catch (e) {}
     try { AN = await api('announcements'); } catch (e) { AN = []; }
+    try { LF = await api('lost_found'); } catch (e) { LF = []; }
+    try { EV = await api('events'); } catch (e) { EV = []; }
     try { FUN = await api('fun'); } catch (e) { FUN = []; }
   } catch (e) {
-    demo = true; $('#demo').hidden = false;
+    demo = true;
+    const banner = $('#demo'), reason = e instanceof Error ? e.message : 'The database is unavailable.';
+    let shortReason = 'Database unavailable — check the site API';
+    if (reason.startsWith('Database is not configured')) shortReason = 'Database settings missing — set Render DB variables';
+    else if (reason.startsWith('Could not connect')) shortReason = 'Cannot connect to MySQL — check Render DB settings';
+    else if (reason.startsWith('The site was opened as a file')) shortReason = 'Open through XAMPP, not as a file';
+    else if (reason.startsWith('Cannot reach')) shortReason = 'Site API is unreachable — check the deployment';
+    banner.hidden = false;
+    banner.textContent = `Demo mode · ${shortReason}`;
+    banner.title = reason;
+    banner.setAttribute('aria-label', `${shortReason}. ${reason}`);
     ST = TMF.A.map(a => ({...a}));
     SC = TMF.SC.map(s => ({a:s[0], sa:s[1], b:s[2], sb:s[3], l:s[4]}));
     NL = TMF.NL.map(n => ({t:n[0], note:n[1], f:n[2]}));
@@ -53,6 +76,51 @@ function applySettings() {
 
 function annHtml() {
   return AN.length ? AN.map(a => { const d = new Date(String(a.dt).slice(0, 10) + 'T00:00:00'); return `<article class="an${+a.pin ? ' pin' : ''}" tabindex="0"><div class="ad"><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-PH', {month:'short'})}</small></div><div><h4>${+a.pin ? '📌 ' : ''}${esc(a.t)}</h4><p>${esc(a.b)}</p></div></article>`; }).join('') : '<p class="by">No announcements right now. Check back soon.</p>';
+}
+function campusDate(date) {
+  const d = new Date(String(date).slice(0, 10) + 'T00:00:00');
+  return `<div class="ad"><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-PH', {month:'short'})}</small></div>`;
+}
+function lostFoundHtml() {
+  return LF.length ? LF.map(x => `<article class="campus-card">${campusDate(x.dt)}<div><h4><span class="pill ${x.k == 'lost' ? 'r' : 'g'}">${x.k == 'lost' ? 'Lost' : 'Found'}</span> ${esc(x.t)}</h4><p>${esc(x.b)}</p><p class="by">${fmt(x.dt)} · ${esc(x.loc)}${x.contact ? ` · Contact: ${esc(x.contact)}` : ''}</p></div></article>`).join('') : '<p class="by">No open lost-and-found listings right now.</p>';
+}
+function eventsHtml() {
+  const year = EVENT_MONTH.getFullYear(), month = EVENT_MONTH.getMonth(), firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const inMonth = EV.filter(x => { const d = new Date(String(x.dt).slice(0, 10) + 'T00:00:00'); return d.getFullYear() == year && d.getMonth() == month; });
+  const now = new Date(), today = key(now);
+  if (!EVENT_SELECTED || !EVENT_SELECTED.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`)) EVENT_SELECTED = inMonth[0]?.dt || (year == new Date().getFullYear() && month == new Date().getMonth() ? today : key(new Date(year, month, 1)));
+  const cells = Array.from({length:firstWeekday + daysInMonth}, (_, i) => {
+    const day = i - firstWeekday + 1;
+    if (day < 1) return '<span class="calendar-blank" aria-hidden="true"></span>';
+    const date = key(new Date(year, month, day)), hasEvent = inMonth.some(x => x.dt == date);
+    return `<button type="button" class="calendar-day${date == today ? ' today' : ''}${date == EVENT_SELECTED ? ' selected' : ''}${hasEvent ? ' has-event' : ''}" data-event-day="${date}" aria-pressed="${date == EVENT_SELECTED}">${day}${hasEvent ? '<i aria-hidden="true"></i>' : ''}</button>`;
+  });
+  while (cells.length % 7) cells.push('<span class="calendar-blank" aria-hidden="true"></span>');
+  const selectedEvents = inMonth.filter(x => x.dt == EVENT_SELECTED);
+  const title = EVENT_MONTH.toLocaleDateString('en-PH', {month:'long', year:'numeric'});
+  const weekdays = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const previousDisabled = year < now.getFullYear() || (year == now.getFullYear() && month <= now.getMonth());
+  return `<div class="calendar-head"><button type="button" class="btn ghost" data-event-month="-1" aria-label="Previous month"${previousDisabled ? ' disabled' : ''}>‹</button><h4>${title}</h4><button type="button" class="btn ghost" data-event-month="1" aria-label="Next month">›</button></div><div class="calendar-grid" aria-label="Calendar days">${weekdays.map(d => `<span class="calendar-weekday">${d}</span>`).join('')}${cells.join('')}</div><div class="calendar-events">${selectedEvents.length ? selectedEvents.map(x => {
+    const time = x.tm ? new Date('1970-01-01T' + x.tm).toLocaleTimeString('en-PH', {hour:'numeric', minute:'2-digit'}) : 'All day';
+    return `<article class="campus-card">${campusDate(x.dt)}<div><h4>${esc(x.t)}</h4>${x.b ? `<p>${esc(x.b)}</p>` : ''}<p class="by">${time} · ${esc(x.loc)}</p></div></article>`;
+  }).join('') : `<p class="by">${EV.length ? 'No events on this date.' : 'No upcoming events have been added yet.'}</p>`}</div>`;
+}
+function renderCampus() {
+  const tabs = [['ann', 'Announcements'], ['lf', 'Lost & Found'], ['events', 'Event Calendar']];
+  const content = CAMPUS_TAB == 'lf' ? lostFoundHtml() : CAMPUS_TAB == 'events' ? eventsHtml() : annHtml();
+  $('#ann').innerHTML = `<div class="campus-tabs" role="tablist" aria-label="Campus information">${tabs.map(([id, label]) => `<button type="button" class="campus-tab${CAMPUS_TAB == id ? ' on' : ''}" role="tab" id="campus-tab-${id}" aria-selected="${CAMPUS_TAB == id}" aria-controls="campus-panel" data-campus-tab="${id}">${label}</button>`).join('')}</div><div id="campus-panel" role="tabpanel" aria-labelledby="campus-tab-${CAMPUS_TAB}">${content}</div>`;
+  $('#ann').onclick = e => {
+    const tab = e.target.closest('[data-campus-tab]');
+    if (tab) { CAMPUS_TAB = tab.dataset.campusTab; renderCampus(); return; }
+    const day = e.target.closest('[data-event-day]');
+    if (day) { EVENT_SELECTED = day.dataset.eventDay; renderCampus(); return; }
+    const month = e.target.closest('[data-event-month]');
+    if (month) { EVENT_MONTH.setMonth(EVENT_MONTH.getMonth() + Number(month.dataset.eventMonth)); EVENT_SELECTED = ''; renderCampus(); return; }
+    const announcement = e.target.closest('.an');
+    if (announcement) announcement.classList.toggle('open');
+  };
 }
 /* ---------- weather (Open-Meteo, no API key). The place is set in the admin panel. ---------- */
 function wmo(c) {
@@ -243,7 +311,7 @@ f.onsubmit = async e => {
 (async () => {
   view.innerHTML = '<div class="sk" style="height:380px;margin:16px 0"></div><div class="sk" style="height:160px"></div>';
   await load(); applySettings();
-  $('#ann').innerHTML = annHtml(); $('#ann').onclick = e => { const x = e.target.closest('.an'); if (x) x.classList.toggle('open'); };
+  renderCampus();
   $('#tk').innerHTML = (s => s + s)(all().slice(0, 6).map(a => esc(a.t)).join(' &nbsp;◆&nbsp; ') + ' &nbsp;◆&nbsp; ');
   $('#nl').innerHTML = NL.length ? NL.map(n => `<a href="${esc(n.f)}" target="_blank" rel="noopener"><span class="pdf">PDF</span><div><b>${esc(n.t)}</b><span>${esc(n.note || 'Soft copy')} · open / download</span></div></a>`).join('') : '<p class="by">No issues uploaded yet.</p>';
   addEventListener('hashchange', route); route();

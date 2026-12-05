@@ -20,7 +20,7 @@ async function api(r, body, form) {
 let tt; function toast(m, bad) { const t = $('#toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(tt); tt = setTimeout(() => t.className = '', 3200); }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
-const TABS = [['dash','Dashboard'], ['st','Stories'], ['an','Announcements'], ['fn','Entertainment'], ['rq','Coverage requests'], ['cm','Comments'], ['sc','Scoreboard'], ['nl','Newsletters'], ['se','Site settings'], ['us','Users'], ['ac','Account'], ['bk','Backup']];
+const TABS = [['dash','Dashboard'], ['st','Stories'], ['an','Announcements'], ['lf','Lost & Found'], ['ev','Event Calendar'], ['fn','Entertainment'], ['rq','Coverage requests'], ['cm','Comments'], ['sc','Scoreboard'], ['nl','Newsletters'], ['se','Site settings'], ['us','Users'], ['ac','Account'], ['bk','Backup']];
 function nav(p) {
   $('#tabs').innerHTML = TABS.filter(t => (t[0] != 'us' && t[0] != 'se') || ME.role == 'admin').map(t => {
     const n = t[0] == 'rq' ? p?.pend_req : t[0] == 'cm' ? p?.pend_com : 0;
@@ -76,6 +76,30 @@ function annform(id) {
   dg.innerHTML = `<form id="anf"><h3>${id ? 'Edit announcement' : 'New announcement'}</h3><label>Title<input name="t" required maxlength="160" value="${esc(x.t)}"></label><label>Message<textarea name="b" required maxlength="3000" style="min-height:130px">${esc(x.b)}</textarea></label><div class="row"><label>Show from<input type="date" name="sd" required value="${x.sd}"></label><label>Hide after (optional)<input type="date" name="ed" value="${x.ed || ''}"></label></div><label class="chk"><input type="checkbox" name="pin"${+x.pin ? ' checked' : ''}> Pin to the top</label><div class="acts"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
   dg.showModal(); $('#xc').onclick = () => dg.close();
   $('#anf').onsubmit = guard(async e => { e.preventDefault(); const d = new FormData(e.target); await api('a_ann_save', {id:id || 0, t:d.get('t'), b:d.get('b'), sd:d.get('sd'), ed:d.get('ed'), pin:d.get('pin') ? 1 : 0}); dg.close(); toast('Announcement saved. It is live on the website.'); render(); });
+}
+
+/* ---------- lost and found ---------- */
+PANES.lf = async () => {
+  const items = await api('a_lf'); DATA.lf = items;
+  return `<div class="tb"><h2 style="margin:0">Lost & Found</h2><button class="btn" data-a="lfnew">+ Add listing</button></div><p class="by" style="margin-top:0">Open listings appear in the Lost & Found tab on the home page. Mark returned items as returned to hide them from the public list.</p><table><tr><th>Item</th><th>Status</th><th>Actions</th></tr>${items.map(x => `<tr><td><b>${x.k == 'lost' ? 'Lost' : 'Found'}: ${esc(x.t)}</b><br><span class="by">${fmt(x.dt)} · ${esc(x.loc)}${x.contact ? ' · ' + esc(x.contact) : ''}</span><br><span class="by">${esc(x.b)}</span></td><td><span class="pill ${x.st == 'open' ? 'g' : 'd'}">${x.st == 'open' ? 'Open' : 'Returned'}</span></td><td><button class="btn sm" data-a="lfedit" data-i="${x.id}">Edit</button><button class="btn sm dng" data-a="lfdel" data-i="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="3">No listings yet.</td></tr>'}</table>`;
+};
+function lfform(id) {
+  const x = DATA.lf.find(v => v.id == id) || {k:'lost', t:'', b:'', loc:'', dt:new Date().toISOString().slice(0, 10), contact:'', st:'open'}, dg = $('#dg');
+  dg.innerHTML = `<form id="lff"><h3>${id ? 'Edit listing' : 'Add lost-and-found listing'}</h3><div class="row"><label>Listing type<select name="k"><option value="lost"${x.k == 'lost' ? ' selected' : ''}>Lost item</option><option value="found"${x.k == 'found' ? ' selected' : ''}>Found item</option></select></label><label>Status<select name="st"><option value="open"${x.st == 'open' ? ' selected' : ''}>Open</option><option value="returned"${x.st == 'returned' ? ' selected' : ''}>Returned / claimed</option></select></label></div><label>Item name<input name="t" required maxlength="160" value="${esc(x.t)}"></label><label>Description<textarea name="b" required maxlength="2000">${esc(x.b)}</textarea></label><div class="row"><label>Where was it lost/found?<input name="loc" required maxlength="160" value="${esc(x.loc)}"></label><label>Date<input type="date" name="dt" required value="${x.dt}"></label></div><label>Public contact details (optional)<input name="contact" maxlength="160" value="${esc(x.contact)}" placeholder="Only enter contact information safe to publish"></label><div class="acts"><button class="btn" type="submit">Save listing</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
+  dg.showModal(); $('#xc').onclick = () => dg.close();
+  $('#lff').onsubmit = guard(async e => { e.preventDefault(); const d = new FormData(e.target); await api('a_lf_save', {id:id || 0, k:d.get('k'), st:d.get('st'), t:d.get('t'), b:d.get('b'), loc:d.get('loc'), dt:d.get('dt'), contact:d.get('contact')}); dg.close(); toast('Lost-and-found listing saved.'); render(); });
+}
+
+/* ---------- event calendar ---------- */
+PANES.ev = async () => {
+  const events = await api('a_events'); DATA.ev = events; const today = new Date().toISOString().slice(0, 10);
+  return `<div class="tb"><h2 style="margin:0">Event Calendar</h2><button class="btn" data-a="evnew">+ Add event</button></div><p class="by" style="margin-top:0">Upcoming events appear in the Event Calendar tab on the home page.</p><table><tr><th>Event</th><th>Date</th><th>Actions</th></tr>${events.map(x => `<tr><td><b>${esc(x.t)}</b><br><span class="by">${esc(x.loc)}${x.b ? ' · ' + esc(x.b.slice(0, 100)) : ''}</span></td><td class="by">${fmt(x.dt)}${x.tm ? ' · ' + esc(x.tm) : ' · All day'}<br><span class="pill ${x.dt < today ? 'd' : 'g'}">${x.dt < today ? 'Past' : 'Upcoming'}</span></td><td><button class="btn sm" data-a="evedit" data-i="${x.id}">Edit</button><button class="btn sm dng" data-a="evdel" data-i="${x.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="3">No events yet.</td></tr>'}</table>`;
+};
+function evform(id) {
+  const x = DATA.ev.find(v => v.id == id) || {t:'', b:'', dt:new Date().toISOString().slice(0, 10), tm:'', loc:''}, dg = $('#dg');
+  dg.innerHTML = `<form id="evf"><h3>${id ? 'Edit event' : 'Add calendar event'}</h3><label>Event name<input name="t" required maxlength="160" value="${esc(x.t)}"></label><div class="row"><label>Date<input type="date" name="dt" required value="${x.dt}"></label><label>Time (optional)<input type="time" name="tm" value="${esc(x.tm || '')}"></label></div><label>Location<input name="loc" required maxlength="160" value="${esc(x.loc)}"></label><label>Details (optional)<textarea name="b" maxlength="2000">${esc(x.b)}</textarea></label><div class="acts"><button class="btn" type="submit">Save event</button><button class="btn ghost" type="button" id="xc">Cancel</button></div></form>`;
+  dg.showModal(); $('#xc').onclick = () => dg.close();
+  $('#evf').onsubmit = guard(async e => { e.preventDefault(); const d = new FormData(e.target); await api('a_event_save', {id:id || 0, t:d.get('t'), b:d.get('b'), dt:d.get('dt'), tm:d.get('tm'), loc:d.get('loc')}); dg.close(); toast('Event saved.'); render(); });
 }
 
 /* ---------- entertainment ---------- */
@@ -168,7 +192,7 @@ function uform() {
 }
 PANES.ac = async () => `<h2>Account</h2><p class="by">Signed in as ${esc(ME.username)} (${ME.role}).</p><form id="pf" class="card2" style="max-width:420px"><h3 style="margin:0">Change password</h3><label>Current password<input type="password" name="cur" required autocomplete="current-password"></label><label>New password (at least 8 characters)<input type="password" name="new" required minlength="8" autocomplete="new-password"></label><button class="btn" type="submit">Change password</button></form>`;
 PANES.ac.after = () => { $('#pf').onsubmit = guard(async e => { e.preventDefault(); await api('a_password', Object.fromEntries(new FormData(e.target))); e.target.reset(); toast('Password changed.'); }); };
-PANES.bk = async () => `<h2>Backup</h2><p>All content lives in your MySQL database. Download a JSON copy of the stories, comments, requests, scoreboard and newsletters at any time. You can also back up from phpMyAdmin using the Export tab.</p><div class="ar"><button class="btn" data-a="exp">Download backup (JSON)</button></div>`;
+PANES.bk = async () => `<h2>Backup</h2><p>All content lives in your MySQL database. Download a JSON copy of stories, announcements, lost-and-found listings, events, comments, requests, scoreboard and newsletters at any time. You can also back up from phpMyAdmin using the Export tab.</p><div class="ar"><button class="btn" data-a="exp">Download backup (JSON)</button></div>`;
 
 /* ---------- actions ---------- */
 $('#pane').addEventListener('click', guard(async e => {
@@ -192,6 +216,10 @@ $('#pane').addEventListener('click', guard(async e => {
   else if (a == 'fndel') { if (confirm('Delete this post?')) { await api('a_fun_del', {id:i}); toast('Post deleted.'); render(); } }
   else if (a == 'annew') annform(); else if (a == 'anedit') annform(i);
   else if (a == 'andel') { if (confirm('Delete this announcement?')) { await api('a_ann_del', {id:i}); toast('Announcement deleted.'); render(); } }
+  else if (a == 'lfnew') lfform(); else if (a == 'lfedit') lfform(i);
+  else if (a == 'lfdel') { if (confirm('Delete this lost-and-found listing?')) { await api('a_lf_del', {id:i}); toast('Listing deleted.'); render(); } }
+  else if (a == 'evnew') evform(); else if (a == 'evedit') evform(i);
+  else if (a == 'evdel') { if (confirm('Delete this event?')) { await api('a_event_del', {id:i}); toast('Event deleted.'); render(); } }
   else if (a == 'mh_add') $('#se-mh').insertAdjacentHTML('beforeend', mhRow());
   else if (a == 'mh_rem' || a == 'ct_rem') b.closest('.r3').remove();
   else if (a == 'ct_add') $('#se-ct').insertAdjacentHTML('beforeend', ctRow(''));

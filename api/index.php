@@ -91,6 +91,12 @@ function settings_get($db) {
 function ann_table($db) {
   $db->exec('CREATE TABLE IF NOT EXISTS announcements (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(160) NOT NULL, body TEXT NOT NULL, pinned TINYINT(1) NOT NULL DEFAULT 0, start_date DATE NOT NULL, end_date DATE NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
 }
+function lost_found_table($db) {
+  $db->exec("CREATE TABLE IF NOT EXISTS lost_found (id INT AUTO_INCREMENT PRIMARY KEY, kind ENUM('lost','found') NOT NULL, title VARCHAR(160) NOT NULL, body TEXT NOT NULL, location VARCHAR(160) NOT NULL, item_date DATE NOT NULL, contact VARCHAR(160) NOT NULL DEFAULT '', status ENUM('open','returned') NOT NULL DEFAULT 'open', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_status_date (status, item_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+function campus_events_table($db) {
+  $db->exec('CREATE TABLE IF NOT EXISTS campus_events (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(160) NOT NULL, body TEXT NOT NULL, event_date DATE NOT NULL, event_time TIME NULL, location VARCHAR(160) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_date (event_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
 function fun_table($db) {
   $db->exec("CREATE TABLE IF NOT EXISTS fun_items (id INT AUTO_INCREMENT PRIMARY KEY, kind ENUM('cartoon','photo','video') NOT NULL, title VARCHAR(160) NOT NULL, caption TEXT, credit VARCHAR(100) NOT NULL DEFAULT '', file VARCHAR(200) NOT NULL DEFAULT '', video_url VARCHAR(300) NOT NULL DEFAULT '', pub_date DATE NOT NULL, status ENUM('published','draft') NOT NULL DEFAULT 'published', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_kind (kind), INDEX idx_date (pub_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   $db->exec("CREATE TABLE IF NOT EXISTS fun_images (id INT AUTO_INCREMENT PRIMARY KEY, item_id INT NOT NULL, file VARCHAR(200) NOT NULL, sort_order INT NOT NULL DEFAULT 0, INDEX idx_item (item_id), FOREIGN KEY (item_id) REFERENCES fun_items(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
@@ -140,6 +146,12 @@ try {
         $q = $db->query("SELECT id, title AS t, body AS b, pinned AS pin, start_date AS dt FROM announcements WHERE start_date <= CURDATE() AND (end_date IS NULL OR end_date >= CURDATE()) ORDER BY pinned DESC, start_date DESC, id DESC LIMIT 20");
         out($q->fetchAll());
       } catch (Throwable $e) { out([]); } // table not created yet
+    case 'lost_found':
+      lost_found_table($db);
+      out($db->query("SELECT id, kind AS k, title AS t, body AS b, location AS loc, item_date AS dt, contact FROM lost_found WHERE status = 'open' ORDER BY item_date DESC, id DESC LIMIT 100")->fetchAll());
+    case 'events':
+      campus_events_table($db);
+      out($db->query("SELECT id, title AS t, body AS b, event_date AS dt, TIME_FORMAT(event_time, '%H:%i') AS tm, location AS loc FROM campus_events WHERE event_date >= CURDATE() ORDER BY event_date, event_time, id LIMIT 200")->fetchAll());
     case 'fun':
       try {
         $q = $db->query("SELECT id, kind AS k, title AS t, caption AS c, credit AS cr, file AS f, video_url AS u, pub_date AS dt FROM fun_items WHERE status = 'published' AND pub_date <= CURDATE() ORDER BY pub_date DESC, id DESC LIMIT 200");
@@ -395,6 +407,64 @@ try {
       $db->prepare('DELETE FROM announcements WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
       out(true);
 
+    // ---------- admin: lost and found ----------
+    case 'a_lf':
+      lost_found_table($db);
+      out($db->query('SELECT id, kind AS k, title AS t, body AS b, location AS loc, item_date AS dt, contact, status AS st FROM lost_found ORDER BY item_date DESC, id DESC')->fetchAll());
+    case 'a_lf_save':
+      lost_found_table($db);
+      $id = (int)($in['id'] ?? 0);
+      $kind = $in['k'] ?? '';
+      if (!in_array($kind, ['lost', 'found'], true)) fail('Choose whether the item was lost or found.');
+      $title = need(s($in['t'] ?? '', 160), 'Item name');
+      $body = need(s($in['b'] ?? '', 2000), 'Description');
+      $location = need(s($in['loc'] ?? '', 160), 'Location');
+      $date = vdate($in['dt'] ?? '');
+      if (!$date) fail('Choose the date the item was lost or found.');
+      $contact = s($in['contact'] ?? '', 160);
+      $status = $in['st'] ?? 'open';
+      if (!in_array($status, ['open', 'returned'], true)) fail('Choose a valid item status.');
+      if ($id) {
+        $db->prepare('UPDATE lost_found SET kind=?, title=?, body=?, location=?, item_date=?, contact=?, status=? WHERE id=?')
+          ->execute([$kind, $title, $body, $location, $date, $contact, $status, $id]);
+      } else {
+        $db->prepare('INSERT INTO lost_found (kind, title, body, location, item_date, contact, status) VALUES (?,?,?,?,?,?,?)')
+          ->execute([$kind, $title, $body, $location, $date, $contact, $status]);
+      }
+      out(true);
+    case 'a_lf_del':
+      lost_found_table($db);
+      $db->prepare('DELETE FROM lost_found WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
+      out(true);
+
+    // ---------- admin: event calendar ----------
+    case 'a_events':
+      campus_events_table($db);
+      out($db->query("SELECT id, title AS t, body AS b, event_date AS dt, TIME_FORMAT(event_time, '%H:%i') AS tm, location AS loc FROM campus_events ORDER BY event_date, event_time, id")->fetchAll());
+    case 'a_event_save':
+      campus_events_table($db);
+      $id = (int)($in['id'] ?? 0);
+      $title = need(s($in['t'] ?? '', 160), 'Event name');
+      $body = s($in['b'] ?? '', 2000);
+      $date = vdate($in['dt'] ?? '');
+      if (!$date) fail('Choose an event date.');
+      $timeRaw = (string)($in['tm'] ?? '');
+      if ($timeRaw !== '' && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $timeRaw)) fail('Choose a valid event time.');
+      $time = $timeRaw === '' ? null : $timeRaw . ':00';
+      $location = need(s($in['loc'] ?? '', 160), 'Location');
+      if ($id) {
+        $db->prepare('UPDATE campus_events SET title=?, body=?, event_date=?, event_time=?, location=? WHERE id=?')
+          ->execute([$title, $body, $date, $time, $location, $id]);
+      } else {
+        $db->prepare('INSERT INTO campus_events (title, body, event_date, event_time, location) VALUES (?,?,?,?,?)')
+          ->execute([$title, $body, $date, $time, $location]);
+      }
+      out(true);
+    case 'a_event_del':
+      campus_events_table($db);
+      $db->prepare('DELETE FROM campus_events WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
+      out(true);
+
     // ---------- admin: site settings ----------
     case 'a_settings_save':
       if ($U['role'] !== 'admin') fail('Admins only.', 403);
@@ -451,8 +521,14 @@ try {
 
     // ---------- admin: backup ----------
     case 'a_export':
+      ann_table($db);
+      lost_found_table($db);
+      campus_events_table($db);
       out(['stories' => $db->query('SELECT * FROM stories')->fetchAll(), 'comments' => $db->query('SELECT * FROM comments')->fetchAll(),
            'requests' => $db->query('SELECT * FROM coverage_requests')->fetchAll(), 'scores' => $db->query('SELECT * FROM scores')->fetchAll(),
+           'announcements' => $db->query('SELECT * FROM announcements')->fetchAll(),
+           'lost_found' => $db->query('SELECT * FROM lost_found')->fetchAll(),
+           'events' => $db->query('SELECT * FROM campus_events')->fetchAll(),
            'newsletters' => $db->query('SELECT * FROM newsletters')->fetchAll(), 'exported' => date('c')]);
 
     default:
