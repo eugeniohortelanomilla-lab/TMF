@@ -20,11 +20,11 @@ RUN mkdir -p /var/www/html/uploads/photos /var/www/html/uploads/newsletters /var
     && chown -R www-data:www-data /var/www/html \
     && chmod -R 775 /var/www/html/uploads
 
+COPY docker-entrypoint.sh /usr/local/bin/tmf-entrypoint
+RUN chmod +x /usr/local/bin/tmf-entrypoint
+
 # Render injects $PORT (default 10000). Apache listens on 80 by default,
 # so rewrite ports.conf + vhost at container start and use $PORT.
 EXPOSE 10000
 
-CMD bash -c 'PORT=${PORT:-10000}; \
-  sed -i "s/^Listen 80/Listen $PORT/" /etc/apache2/ports.conf; \
-  sed -i "s/<VirtualHost \*:80>/<VirtualHost *:$PORT>/" /etc/apache2/sites-available/000-default.conf; \
-  exec apache2-foreground'
+CMD ["/usr/local/bin/tmf-entrypoint"]
