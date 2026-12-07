@@ -55,6 +55,7 @@ a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}:focus-vi
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}.card{display:block}.card .th{margin-bottom:8px}.card .k,.card h4,.card p,.card .by{display:block}
 .story{max-width:720px;margin:28px auto}.story h1{font-size:clamp(1.8rem,4.4vw,2.6rem);line-height:1.1;font-weight:800;letter-spacing:-.03em;margin:8px 0}.lede{font-size:1.1rem;color:var(--mute);margin:0 0 10px}
 .cover{position:relative;aspect-ratio:16/8;border-radius:18px;overflow:hidden;margin:18px 0;background:var(--sf)}.cover svg,.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cover.photo{aspect-ratio:auto;overflow:visible}.cover.photo img{position:static;width:100%;height:auto;object-fit:contain;display:block;border-radius:18px}
 .body p{font-size:1.06rem;margin:0 0 1.1em}.body p:first-child::first-letter{font:800 3.2rem/.9 "Plus Jakarta Sans",sans-serif;float:left;padding:6px 10px 0 0;color:var(--m2)}
 .share{display:flex;gap:8px;margin:22px 0;flex-wrap:wrap}.pg{margin:26px 0 6px}.pg h2{font-size:1.9rem;margin:0;font-weight:800;letter-spacing:-.03em}
 .cm{margin:30px 0;padding-top:16px;border-top:1px solid var(--line)}.cm h3{margin:0 0 8px}.cmt{background:var(--sf);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:10px 0}.cmt p{margin:4px 0}.adm{border-left:3px solid var(--gold);padding-left:12px;margin-top:8px;font-size:.92rem}.cm form{margin-top:16px}
